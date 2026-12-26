@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CALL FETCHER · IL CS Inbound · daily and MTD matrix</title>
+<style>
+  :root {
+    --bg:#0f1419; --panel:#171e26; --panel2:#1d2530; --line:#26313d; --ink:#e6edf3; --dim:#8b98a5;
+    --good:#2e9e5b; --mid:#c9992a; --bad:#c4453d; --acc:#4b9fff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f4f6f8; --panel:#fff; --panel2:#f7f9fb; --line:#dfe5ea; --ink:#16202a; --dim:#5d6b78; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:10px; align-items:center; position:sticky; top:0; background:var(--panel); z-index:5; }
+  h1 { font-size:17px; margin:0; letter-spacing:.6px; }
+  h1 span { color:var(--dim); font-weight:400; font-size:13px; letter-spacing:.2px; }
+  select, button, input, .tab { background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:7px 10px; font-size:14px; }
+  input[type="number"] { background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:6px 8px; font-size:14px; }
+  button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+  .tabs { display:flex; gap:6px; margin:14px 0 10px; flex-wrap:wrap; }
+  .tab { cursor:pointer; } .tab[aria-selected="true"] { border-color:var(--acc); color:var(--ink); font-weight:600; background:rgba(75,159,255,.12); }
+  .spacer { flex:1 1 auto; }
+  .stamp { color:var(--dim); font-size:12px; }
+  main { padding:4px 16px 40px; max-width:1180px; margin:0 auto; }
+  h2 { font-size:13px; margin:26px 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.7px; font-weight:600; }
+  h2 em { font-style:normal; color:var(--ink); text-transform:none; letter-spacing:0; font-weight:400; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:10px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .kpi b { display:block; font-size:23px; font-weight:700; }
+  .kpi i { font-style:normal; color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.6px; }
+  .kpi small { display:block; color:var(--dim); font-size:11px; margin-top:2px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:auto; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { padding:7px 10px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  thead th { color:var(--dim); font-weight:600; font-size:12px; position:sticky; top:0; background:var(--panel); z-index:2; }
+  tbody tr:hover td { background:rgba(75,159,255,.07); }
+  tr.total td { font-weight:700; border-top:2px solid var(--line); }
+  tr.top td { background:rgba(196,69,61,.10); font-weight:700; }
+  h2 select, h2 button, h2 input { font-size:12px; padding:3px 8px; margin-left:8px; text-transform:none; letter-spacing:0; }
+  tr.dept td { font-weight:700; background:var(--panel2); }
+  tr.sub td:first-child { padding-left:24px; font-weight:400; color:var(--dim); }
+  tr.rest td:first-child { padding-left:24px; font-style:italic; color:var(--dim); }
+  tr.rest td { color:var(--dim); }
+  tr.gap td { color:var(--dim); font-style:italic; border-top:1px dashed var(--line); }
+  /* a part day (holiday / half day / outage) is shown but greyed: it never feeds an average */
+  tr.dimrow td { color:var(--dim); }
+  .share { display:inline-block; height:8px; border-radius:3px; background:var(--acc); vertical-align:middle; }
+  #bkpi .kpi b { font-size:21px; }
+  .wrap { white-space:normal; }
+  .sla { font-weight:700; }
+  .g { color:var(--good); } .m { color:var(--mid); } .b { color:var(--bad); } .z { color:var(--dim); }
+  .dim { color:var(--dim); font-size:11px; }
+  .notice { white-space:normal; padding:16px 14px; color:var(--dim); text-align:left; }
+  .bar { display:inline-block; height:9px; border-radius:3px; background:var(--bad); vertical-align:middle; }
+  /* heat table: one shaded cell per department-hour, dark = busier than its neighbours */
+  #heat td.hc { text-align:center; color:var(--ink); }
+  #heat th { text-align:center; }
+  tr.hrow td:first-child { white-space:normal; max-width:170px; }
+  tr.busiest td { font-weight:700; background:var(--panel2); }
+  tr.other td { color:var(--dim); font-style:italic; }
+  .short { color:var(--bad); font-weight:700; }
+  .surp { color:var(--good); }
+  #wkday td, #weeks td, #fc td, #agents td, #deptaht td { white-space:nowrap; }
+  #agents td.name, #deptaht td.name { white-space:normal; text-align:left; max-width:260px; }
+  .rank { display:inline-block; width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--bad); color:#fff; font-weight:700; font-size:12px; }
+  #boot { padding:30px 16px; color:var(--dim); }
+  footer { color:var(--dim); font-size:12px; padding:20px 16px 0; max-width:1180px; }
+  footer b { color:var(--ink); font-weight:600; }
+  @media (max-width:760px) { th, td { padding:5px 7px; } .kpi b { font-size:19px; } h1 span { display:block; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>CALL FETCHER <span>queue <b>IL CS Inbound</b> · ICICI Lombard · 07:30AM-8PM IST</span></h1>
+  <select id="day" title="Pick a day"></select>
+  <button id="reload" type="button">&#8635; Refresh</button>
+  <span class="spacer"></span>
+  <span class="stamp" id="stamp">loading&hellip;</span>
+</header>
+<main>
+  <div id="boot">Loading&hellip;</div>
+  <div id="app" hidden>
+    <div class="tabs" role="tablist">
+      <button class="tab" id="t-daily" role="tab" type="button">Daily matrix</button>
+      <button class="tab" id="t-wtd" role="tab" type="button">WTD matrix</button>
+      <button class="tab" id="t-mtd" role="tab" type="button">MTD matrix</button>
+      <button class="tab" id="t-both" role="tab" type="button">All periods</button>
+      <button class="tab" id="t-breakup" role="tab" type="button">Monthly break-up</button>
+      <button class="tab" id="t-people" role="tab" type="button">Callers &amp; agents</button>
+      <button class="tab" id="t-trends" role="tab" type="button">Trends &amp; plan</button>
+    </div>
+
+    <div id="sec-daily">
+      <h2>Daily matrix <em id="mxwin"></em></h2>
+      <div class="kpis" id="mx"></div>
+      <div class="stamp" id="mxsub"></div>
+      <h2>Daily disposition and sub-disposition</h2>
+      <div id="daily-disposition"></div>
+      <h2>Top 3 hours with most missed calls <em id="d3note"></em></h2>
+      <div class="card"><table id="d3"></table></div>
+      <h2>Hour by hour <em id="hnote"></em></h2>
+      <div class="card"><table id="hours"></table></div>
+      <h2>Hourly boxes <em id="bnote"></em></h2>
+      <div class="card"><table id="boxes"></table></div>
+    </div>
+
+    <div id="sec-wtd">
+      <h2>WTD matrix <em id="wtwin"></em></h2>
+      <div class="kpis" id="wtmx"></div>
+      <div class="stamp" id="wtsub"></div>
+      <h2>WTD disposition and sub-disposition</h2>
+      <div id="wtd-disposition"></div>
+      <h2>Top 3 hours with most missed calls <em id="w3note"></em></h2>
+      <div class="card"><table id="w3"></table></div>
+    </div>
+
+    <div id="sec-mtd">
+      <h2>MTD matrix <em id="mtwin"></em></h2>
+      <div class="kpis" id="mtmx"></div>
+      <div class="stamp" id="mtsub"></div>
+      <h2>MTD disposition and sub-disposition</h2>
+      <div id="mtd-disposition"></div>
+      <h2>Top 3 hours with most missed calls <em id="m3note"></em></h2>
+      <div class="card"><table id="m3"></table></div>
+      <h2>Every day this month <em id="hnote2"></em></h2>
+      <div class="card"><table id="hist"></table></div>
+    </div>
+
+    <div id="sec-breakup">
+      <h2>Monthly break-up <em id="bwin"></em>
+        <select id="bmonth" title="Which month"></select>
+        <button id="copy-b" type="button" title="Copy the whole break-up as rows you can paste into Google Sheets">&#128203; Copy for Sheets</button>
+      </h2>
+      <div class="kpis" id="bkpi"></div>
+      <div class="stamp" id="bsub"></div>
+      <div class="grid2">
+        <div>
+          <h2>Wait duration analysis <em id="wnote"></em></h2>
+          <div class="card"><table id="wait"></table></div>
+          <h2>Top 5 categories <em id="t5note"></em></h2>
+          <div class="card"><table id="top5"></table></div>
+          <h2>Missed calls by department <em id="mnote"></em></h2>
+          <div class="card"><table id="missed"></table></div>
+        </div>
+        <div>
+          <h2>Department and sub-department <em id="dnote"></em></h2>
+          <div class="card"><table id="dept"></table></div>
+        </div>
+      </div>
+    </div>
+    <div id="sec-people">
+      <h2>Callers and agents <em id="pwin"></em>
+        <select id="pscope" title="Day or month">
+          <option value="day">This day</option>
+          <option value="month">This month</option>
+        </select>
+        <button id="copy-p" type="button" title="Copy these tables as rows you can paste into Google Sheets">&#128203; Copy for Sheets</button>
+      </h2>
+      <div class="stamp" id="pstamp"></div>
+      <div class="kpis" id="pkpi"></div>
+      <h2>Repeat callers <em id="rnote"></em></h2>
+      <div class="card"><table id="rep"></table></div>
+      <h2>Reason by hour <em id="rhnote"></em></h2>
+      <div class="card"><table id="heat"></table></div>
+      <h2>Department handling time <em id="dnote2"></em></h2>
+      <div class="card"><table id="deptaht"></table></div>
+      <h2>Agents <em id="anote"></em></h2>
+      <div class="card"><table id="agents"></table></div>
+    </div>
+
+    <div id="sec-trends">
+      <h2>Trends and plan <em id="twin"></em></h2>
+      <div class="stamp" id="tnote"></div>
+      <h2>Week on week <em id="wnote2"></em></h2>
+      <div class="card"><table id="weeks"></table></div>
+      <h2>Same weekday comparison <em id="swapnote"></em></h2>
+      <div class="card"><table id="wkday"></table></div>
+      <h2>Forecast and staffing <em id="fwnote"></em>
+        <label class="dim" for="have">agents I have: </label><input id="have" type="number" min="0" max="60" step="1" style="width:70px">
+      </h2>
+      <div class="card"><table id="fc"></table></div>
+      <div class="stamp" id="fsub"></div>
+    </div>
+  </div>
+</main>
+<footer>
+  Source: the Acefone call-record export for inbound queue <b>IL CS Inbound</b> (id 15532), pulled by the cloud job
+  every hour at :05, 09:05 through 20:05 IST. Written to Firestore project <b id="proj"></b>, one document per day
+  (<b>days/&#123;YYYY-MM-DD&#125;</b>), history never deleted.<br>
+  <b>Total Calls</b> = answered + missed &middot; <b>SLA Maintained</b> = <b>total answered &divide; total calls</b>, every
+  time, on the day, on the month, on one hour and on one box &middot; shown to <b>2 decimals</b> (target 90%) &middot;
+  <b>Unique Numbers</b> = distinct customer numbers &middot; <b>AHT</b> = talk + hold + wrap-up per answered call
+  (smaller line is talk only) &middot; <b>Active Agent</b> = agents who picked up at least one call &middot;
+  <b>Answered in 3 min</b> = wait before pickup was 3:00 or less &middot;
+  <b>First Call Resolution</b> = the agent's own "First Call Resolution" marking in the export, Yes &divide; (Yes + No); the
+  calls left unmarked are counted in the note, never in the rate &middot;
+  <b>Missed under 1 min</b> = missed calls whose wait before giving up was under 1:00.<br>
+  In the MTD matrix: SLA, AHT and First Call Resolution are weighted by calls (the day counts are summed, the percentages
+  recomputed), Answered in 3 min and Missed under 1 min are true sums; Unique Numbers is the
+  <b>day-wise sum</b> (the same number calling on two days counts twice) and Active Agent counts each agent once for
+  the whole month. A dash means the fetcher wrote that day before the metric existed, not zero. Firebase project <span id="proj2"></span>.<br>
+  <b>Monthly break-up</b> uses the agent's own closing labels on the same export: <b>Department</b> = Disposition Name,
+  <b>Sub-department</b> = Sub Disposition Name, counted on <b>answered calls only</b> (missed calls get their own block).
+  "% of answered" divides by the answered calls of the day(s) that carry this data; "% of categorised" divides by the
+  answered calls that carry a sub-department; "share of its department" divides by that department alone. The wait rows split the answered calls by
+  the time they waited before pickup, so Within 2 + 2 to 3 minutes is exactly the "Answered in 3 min" metric above.<br>
+  <b>Repeat Callers</b> = customer numbers that rang 2 or more times in the day. The dashboard only ever sees
+  <b>counts</b>: the fetcher reads the numbers out of the export, tallies them in memory and writes none of them to
+  Firebase, so a repeat-caller list with the actual numbers is made locally (<b>cf-repeat.cjs</b>), never on this page.
+  In MTD and month views it is a <b>day-wise sum</b> - a number that repeats on two days counts on both.
+  "back through after a drop" = that number was missed and then answered later the same day.<br>
+  <b>Callers &amp; agents</b> reads a second, heavier document per day (<b>detail/&#123;YYYY-MM-DD&#125;</b>) - department and
+  agent rows with their talk / hold / wrap-up seconds and an hour array - and only when that tab is on screen.
+  AHT per department = (talk + hold + wrap) &divide; the calls with readable durations; Talk / Hold / Wrap are per-call
+  averages on the same base. Every "% of answered" on that tab divides by the answered calls of the day(s) that actually
+  have detail rows, and the note above the tables says how many days that is - a day written before 31 Oct 2026 shows a
+  dash until it is re-fetched. The heat table counts <b>answered</b> calls only, one column per hour 08AM-08PM.<br>
+  <b>Trends &amp; plan</b> groups days into weeks running <b>Monday to Sunday</b> and compares <b>per-day averages</b>, so a
+  part week is not mistaken for a bad week. A <b>part day</b> - one where the queue ran for very little of the day, under
+  a quarter of the median total - is left out of the averages and the forecast, and the rows it touched say so, so a
+  half-dead Thursday cannot pull next Thursday's plan down. The same-weekday table lines the day up against the earlier
+  occurrences of that weekday. The forecast is an <b>estimate</b>: predicted calls per hour = the mean of the last 4
+  working same-weekday(s) at that hour (a part day is skipped and the search carries on to the one before it), missed
+  callers included because a caller who queues still needs an agent;
+  <b>agents needed = calls &divide; 7</b> per agent-hour - your own rule, not a measurement -
+  and "agents you have" is a box you type into, remembered on this device. It covers 08AM-08PM only.<br>
+</footer>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// Public web-app config of this dashboard - readable by design, not a secret.
+const CFG = {
+  apiKey: "AIzaSyBDket4eJR37XP_G1-r9iR3L4HKKjocJA0",
+  authDomain: "call-fetcher.firebaseapp.com",
+  projectId: "call-fetcher",
+  storageBucket: "call-fetcher.firebasestorage.app",
+  messagingSenderId: "153695283973",
+  appId: "1:153695283973:web:bb4ddf556d46e3ecf9656c"
+};
+const AUTO_MS = 5 * 60 * 1000;
+// One-hour boxes, 08AM to 08PM. The day itself is still measured from 07:30, so 07:30-08:00
+// lives in the day totals and in no box - the box table shows that as its own row.
+const SLOT_KEYS = ['08-09', '09-10', '10-11', '11-12', '12-13', '13-14',
+                   '14-15', '15-16', '16-17', '17-18', '18-19', '19-20'];
+const LEGACY_KEYS = ['0730-10', '10-12', '12-14', '14-16', '16-18', '18-20'];   // days written before the hourly change
+
+firebase.initializeApp(CFG);
+const db = firebase.firestore();
+
+const el = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const cls = v => (v === null || v === undefined) ? 'z' : v >= 80 ? 'g' : v >= 50 ? 'm' : 'b';
+const dash = v => (v === null || v === undefined) ? '—' : v;
+const pct = v => (v === null || v === undefined) ? '—' : v + '%';
+// SLA is ALWAYS answered ÷ total calls, and is shown to 2 decimals exactly as your operations
+// sheet does it. It is recomputed from the counts here, never read off the rounded whole number
+// the fetcher stores, so the figure on screen matches what you type into a calculator.
+const slaOf = o => (o && o.total) ? (100 * (o.answered || 0)) / o.total : null;
+const psla = v => (v === null || v === undefined) ? '—' : v.toFixed(2) + '%';
+const pad = n => String(n).padStart(2, '0');
+const mmss = s => (s === null || s === undefined || !isFinite(s)) ? '—' : Math.floor(s / 60) + 'm ' + pad(Math.round(s % 60)) + 's';
+const hrLabel = h => pad(h) + ':00 – ' + pad((h + 1) % 24) + ':00';
+// the way his sheet writes one hour: 08AM, 12PM, 07PM
+const hourName = h => pad(h % 12 === 0 ? 12 : h % 12) + (h < 12 ? 'AM' : 'PM');
+function istNowDate() { return new Date(Date.now() + 19800000).toISOString().slice(0, 10); }
+function dayLabel(d) {
+  const ist = new Date(Date.parse(d + 'T00:00:00+05:30') + 19800000);
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ist.getUTCDay()];
+  return wd + ' ' + d + (d === istNowDate() ? ' · today' : '');
+}
+// The cloud job writes every hour, 5 minutes after it closes: 08-09 -> 09:05, ... 19-20 -> 20:05.
+function nextWrite() {
+  const n = new Date(Date.now() + 19800000), min = n.getUTCHours() * 60 + n.getUTCMinutes();
+  if (min < 545) return 'today at 09:05 IST';
+  for (let t = 605; t <= 1205; t += 60) if (min < t) return 'today at ' + pad(Math.floor(t / 60)) + ':' + pad(t % 60) + ' IST';
+  return 'tomorrow at 09:05 IST';
+}
+const monthOf = d => String(d || '').slice(0, 7);
+const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+// Read the month straight off the YYYY-MM string: parsing it as a date shifts it back a day
+// in UTC and October would print as September.
+function monthName(month) {
+  const m = Number(String(month).slice(5, 7));
+  return (MONTH_NAMES[m - 1] || '?') + ' ' + String(month).slice(0, 4);
+}
+
+let DAYS = [];            // every day document, newest first
+let PICK = null;          // day on screen
+let userPicked = null;    // set only when the human changes the dropdown
+let VIEW = 'both';      // daily | mtd | both | breakup
+let BMONTH = null;      // month the break-up tab is showing
+let userMonth = null;   // set only when the human changes the month dropdown
+let PDATA = null;       // last callers-and-agents aggregation, for the copy button
+
+const byDate = d => DAYS.find(x => x.date === d) || null;
+const monthDays = month => DAYS.filter(x => monthOf(x.date) === month);
+const months = () => [...new Set(DAYS.map(x => monthOf(x.date)))].sort((a, b) => b.localeCompare(a));
+
+// ---------- tiles ----------
+function tile(label, value, klass, sub, note) {
+  return '<div class="kpi"><i>' + label + '</i><b class="' + (klass || '') + '">' + value + '</b>' +
+    (note ? '<small>' + note + '</small>' : '') + (sub ? '<i style="text-transform:none;letter-spacing:0">' + sub + '</i>' : '') + '</div>';
+}
+// The matrix tiles, from any object with total/answered/missed/sla/unique/aht/agents/ans3 fields.
+// The last two (FCR, Missed under 1 min) only exist on days the fetcher wrote with those columns,
+// so they show a dash and the reason instead of a misleading 0%.
+function eight(o, opts) {
+  opts = opts || {};
+  return [
+    tile('Total Calls', dash(o.total), '', '', opts.totalNote),
+    tile('Answered', dash(o.answered)),
+    tile('Missed', dash(o.missed), o.missed ? 'b' : ''),
+    tile('SLA Maintained', psla(slaOf(o)), cls(slaOf(o)),
+         o.total ? (o.answered + ' answered ÷ ' + o.total + ' calls') : '', 'target 90%'),
+    tile('Unique Numbers', dash(o.unique), '', '', opts.uniqueNote),
+    tile('AHT', mmss(o.aht), '', '', opts.ahtNote || ('talk only ' + mmss(o.ahtTalk))),
+    tile('Active Agent', dash(o.agents), '', '', opts.agentsNote),
+    tile('Answered in 3 min', dash(o.ans3), cls(o.ans3Pct), '', pct(o.ans3Pct) + ' of answered'),
+    fcrTile(o), missFastTile(o), repTile(o, opts)
+  ].join('');
+}
+// FCR = the agent's own "First Call Resolution" marking on the answered calls. Only Yes and No
+// are a measurement, so the base is yes+no and the not-marked calls are shown next to it.
+function fcrOn(o) { return o && o.hasFcr === true && ((o.fcrYes || 0) + (o.fcrNo || 0) + (o.fcrBlank || 0)) > 0; }
+function fcrTile(o) {
+  if (!fcrOn(o)) return tile('First Call Resolution', '—', 'z', '', 'not captured for ' + (o && o.days ? 'these days' : 'this day'));
+  const yes = o.fcrYes || 0, no = o.fcrNo || 0, base = yes + no;
+  return tile('First Call Resolution', dp(yes, base, 1), base ? cls((100 * yes) / base) : 'z', '',
+    yes + ' marked Yes of ' + base + ' marked' + (o.fcrBlank ? ' · ' + o.fcrBlank + ' not marked' : ''));
+}
+// Missed calls whose wait was under a minute - the caller gave up before an agent could pick up.
+// A day counts as measured only when the fetcher stored the split (hasWait false/absent means the
+// export had no Wait Duration column or predates the metric, and a dash is the honest answer).
+function missFastOn(o) { return !!o && typeof o.missTimed === 'number' && typeof o.missU60 === 'number' && o.hasWait !== false; }
+function missFastTile(o) {
+  if (!missFastOn(o)) return tile('Missed under 1 min', '—', 'z', '', 'not captured for ' + (o && o.days ? 'these days' : 'this day'));
+  const measured = (o.missTimed || 0) + (o.missNoWait || 0);
+  return tile('Missed under 1 min', dash(o.missU60), o.missU60 ? 'b' : '',
+    '', dp(o.missU60, measured, 1) + ' of ' + measured + ' miss(es)' + (o.missNoWait ? ', ' + o.missNoWait + ' wait unreadable' : ''));
+}
+// Repeat callers: customer numbers that rang 2 or more times in the period. The dashboard only
+// ever sees COUNTS - the fetcher keeps the numbers in memory and writes none of them to Firebase.
+function repOn(o) { return !!o && !!o.rep && typeof o.rep.nums === 'number' && (o.repDays === undefined || o.repDays > 0); }
+function repTile(o, opts) {
+  if (!repOn(o)) return tile('Repeat Callers', '—', 'z', '', 'not captured for ' + (o && o.days ? 'these days' : 'this day'));
+  const r = o.rep;
+  return tile('Repeat Callers', dash(r.nums), r.nums ? 'm' : '', '',
+    dp(r.calls, o.total, 1) + ' of calls came from them · busiest rang ' + dash(r.max) + 'x' +
+    (r.afterMiss ? ' · ' + r.afterMiss + ' back through after a drop' : '') +
+    ((opts && opts.repNote) ? ' · ' + opts.repNote : ''));
+}
+
+// ---------- daily ----------
+function renderDaily(d) {
+  if (!d) {
+    el('mx').innerHTML = tile('Day', PICK === istNowDate() ? 'Today' : esc(PICK), 'z') + tile('Status', 'waiting', 'z');
+    el('mxwin').textContent = '(' + PICK + ')';
+    el('mxsub').textContent = 'IL CS Inbound has no numbers written yet for ' + PICK +
+      '. The first box is 08AM-09AM and lands ' + nextWrite() +
+      '. This page refreshes itself every 5 minutes, so just keep it open.';
+    el('d3').innerHTML = ''; el('d3note').textContent = ''; el('hnote').textContent = '';
+    el('hours').innerHTML = el('boxes').innerHTML = ''; el('bnote').textContent = '';
+    return;
+  }
+  const w = d.window || {};
+  el('mxwin').textContent = '(' + dayLabel(d.date) + ' · ' + String(w.from || '').slice(11, 16) + ' → ' + (String(w.to || '').slice(11, 16) || 'now') + ' IST)';
+  el('mx').innerHTML = eight(d, { agentsNote: 'who picked a call today' });
+  el('mxsub').textContent = 'SLA = ' + dash(d.answered) + ' answered ÷ ' + dash(d.total) + ' total = ' + psla(slaOf(d)) +
+    ' · 3-min and AHT measured on ' +
+    dash(d.timed) + ' call(s) with readable durations' + (d.noWait ? ' · ' + d.noWait + ' call(s) had no wait time' : '') +
+    (d.other ? ' · ' + d.other + ' call(s) neither answered nor missed' : '');
+  renderTop3(rankMissed(d.hM, d.hA), el('d3'), el('d3note'), 'on ' + dayLabel(d.date), d.missed || 0);
+  renderHours(d);
+  renderBoxes(d);
+}
+
+// ---------- ranking ----------
+function rankMissed(hM, hA) {
+  if (!Array.isArray(hM)) return [];
+  return hM.map((v, h) => ({ hour: h, missed: v || 0, answered: (hA && hA[h]) || 0 }))
+           .filter(x => x.missed > 0).sort((a, b) => b.missed - a.missed);
+}
+function renderTop3(ranked, table, note, scope, totalMissed) {
+  note.textContent = '(' + scope + ')';
+  if (!ranked.length) {
+    table.innerHTML = '<tbody><tr><td class="notice">' + (scope.indexOf('month') >= 0
+      ? 'No hour-by-hour data for this month yet — it fills with the next write.'
+      : 'No missed calls recorded on this day.') + '</td></tr></tbody>';
+    return;
+  }
+  const max = ranked[0].missed;
+  let h = '<thead><tr><th>Rank</th><th>Hour (IST)</th><th>Missed</th><th>Answered</th><th>Total</th><th>SLA</th><th>Share of all misses</th><th></th></tr></thead><tbody>';
+  for (let i = 0; i < Math.min(3, ranked.length); i++) {
+    const r = ranked[i], t = r.answered + r.missed, s = t ? (100 * r.answered) / t : null;
+    h += '<tr class="top"><td><span class="rank">' + (i + 1) + '</span></td><td>' + hrLabel(r.hour) + '</td><td>' + r.missed +
+         '</td><td>' + r.answered + '</td><td>' + t + '</td><td class="sla ' + cls(s) + '">' + psla(s) + '</td><td>' +
+         (totalMissed ? Math.round((100 * r.missed) / totalMissed) : 0) + '%</td><td><span class="bar" style="width:' +
+         Math.max(3, Math.round((160 * r.missed) / max)) + 'px"></span></td></tr>';
+  }
+  for (const r of ranked.slice(3, 8)) {
+    const t = r.answered + r.missed, s = t ? (100 * r.answered) / t : null;
+    h += '<tr><td class="z">·</td><td>' + hrLabel(r.hour) + '</td><td>' + r.missed + '</td><td>' + r.answered + '</td><td>' + t +
+         '</td><td class="sla ' + cls(s) + '">' + psla(s) + '</td><td>' + (totalMissed ? Math.round((100 * r.missed) / totalMissed) : 0) +
+         '%</td><td><span class="bar" style="width:' + Math.max(3, Math.round((160 * r.missed) / max)) + 'px"></span></td></tr>';
+  }
+  table.innerHTML = h + '</tbody>';
+}
+
+// ---------- MTD ----------
+function mtd(days) {
+  const t = { total: 0, answered: 0, missed: 0, unique: 0, ans3: 0, timed: 0, talk: 0, hold: 0, wrap: 0, noWait: 0, other: 0, days: days.length,
+              fcrYes: 0, fcrNo: 0, fcrBlank: 0, hasFcr: false, missU60: 0, missTimed: 0, missNoWait: 0,
+              rep: { nums: 0, calls: 0, two: 0, three: 0, four: 0, many: 0, max: 0, missed: 0, afterMiss: 0 } };
+  const hA = new Array(24).fill(0), hM = new Array(24).fill(0);
+  const agents = new Set();
+  let hourlyKnown = 0, agentsKnown = 0, peakAgents = 0, missDays = 0, repDays = 0;
+  for (const d of days) {
+    t.total += d.total || 0; t.answered += d.answered || 0; t.missed += d.missed || 0;
+    t.unique += d.unique || 0; t.ans3 += d.ans3 || 0; t.timed += d.timed || 0;
+    t.talk += d.talk || 0; t.hold += d.hold || 0; t.wrap += d.wrap || 0;
+    t.noWait += d.noWait || 0; t.other += d.other || 0;
+    // sums, not averages of the daily percentages - that is what makes the MTD rate weighted
+    if (fcrOn(d)) { t.hasFcr = true; t.fcrYes += d.fcrYes || 0; t.fcrNo += d.fcrNo || 0; t.fcrBlank += d.fcrBlank || 0; }
+    if (missFastOn(d)) { missDays++; t.missU60 += d.missU60 || 0; t.missTimed += d.missTimed || 0; t.missNoWait += d.missNoWait || 0; }
+    // repeat callers are counted per day, so a month is a day-wise sum like Unique Numbers
+    if (repOn(d)) { repDays++; for (const k of ['nums', 'calls', 'two', 'three', 'four', 'many', 'missed', 'afterMiss']) t.rep[k] += d.rep[k] || 0;
+                    t.rep.max = Math.max(t.rep.max, d.rep.max || 0); }
+    if (Array.isArray(d.hM) && d.hM.length === 24) {
+      hourlyKnown++;
+      for (let h = 0; h < 24; h++) { hM[h] += d.hM[h] || 0; hA[h] += (d.hA && d.hA[h]) || 0; }
+    }
+    if (Array.isArray(d.agentNames)) { agentsKnown++; d.agentNames.forEach(a => agents.add(a)); }
+    peakAgents = Math.max(peakAgents, d.agents || 0);
+  }
+  t.sla = t.total ? (100 * t.answered) / t.total : null;      // precise, not rounded - the display formats it
+  t.ans3Pct = t.answered ? Math.round((100 * t.ans3) / t.answered) : null;
+  t.aht = t.timed ? Math.round((t.talk + t.hold + t.wrap) / t.timed) : null;
+  t.ahtTalk = t.timed ? Math.round(t.talk / t.timed) : null;
+  t.agents = agents.size;
+  t.hA = hA; t.hM = hM;
+  return Object.assign(t, { hourlyKnown, agentsKnown, peakAgents, hasWait: missDays > 0, missDays,
+                            repDays, repKnown: repDays > 0 });
+}
+function periodDays(scope, pick) {
+  const start = new Date(pick + 'T00:00:00Z');
+  if (scope === 'wtd') start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
+  else if (scope === 'mtd') start.setUTCDate(1);
+  const from = start.toISOString().slice(0, 10);
+  return DAYS.filter(d => d.date >= from && d.date <= pick).sort((a, b) => b.date.localeCompare(a.date));
+}
+function renderWtd(days) {
+  const start = new Date(PICK + 'T00:00:00Z');
+  start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
+  el('wtwin').textContent = '(' + start.toISOString().slice(0, 10) + ' → ' + PICK + ' · Monday to selected date)';
+  const m = mtd(days);
+  el('wtmx').innerHTML = days.length ? eight(m, {
+    uniqueNote: 'day-wise sum', ahtNote: 'weighted · talk only ' + mmss(m.ahtTalk),
+    agentsNote: m.agents + ' in the week · peak day ' + m.peakAgents, repNote: 'day-wise sum'
+  }) : tile('Status', 'no data', 'z');
+  el('wtsub').textContent = days.length ? m.days + ' stored day(s) · ' + m.answered + ' answered ÷ ' + m.total +
+    ' calls · SLA ' + psla(m.sla) + ' · latest data through ' + ((days[0].window || {}).to || days[0].date) + ' IST' : 'No data written for this week yet.';
+  renderTop3(rankMissed(m.hM, m.hA), el('w3'), el('w3note'), 'week to date', m.missed);
+}
+function renderDisposition(days, id) {
+  const b = breakup(days);
+  let h = '<p class="stamp">' + b.withDisp + ' of ' + b.days + ' stored day(s) have disposition data. Answered percentages use ' + b.dispAnswered + ' calls; missed percentages use ' + b.dispMissed + ' calls.</p>';
+  h += '<div class="card"><table><thead><tr><th>Disposition / Sub-disposition</th><th>Answered</th><th>% of answered</th><th>Share of disposition</th></tr></thead><tbody>';
+  if (!b.depts.length) h += '<tr><td colspan="4" class="notice">No answered disposition data for this period.</td></tr>';
+  for (const d of b.depts) {
+    h += '<tr class="dept"><td class="wrap">' + esc(d.n) + '</td><td>' + d.a + '</td><td>' + dp(d.a, b.dispAnswered) + '</td><td>—</td></tr>';
+    for (const k of d.kids) h += '<tr class="sub"><td class="wrap">' + esc(k.s) + '</td><td>' + k.c + '</td><td>' + dp(k.c, b.dispAnswered) + '</td><td>' + dp(k.c, d.a) + '</td></tr>';
+    if (d.rest) h += '<tr class="rest"><td>No sub-disposition noted</td><td>' + d.rest + '</td><td>' + dp(d.rest, b.dispAnswered) + '</td><td>' + dp(d.rest, d.a) + '</td></tr>';
+  }
+  h += '</tbody></table></div><h2>Missed calls by disposition</h2><div class="card"><table><thead><tr><th>Disposition</th><th>Missed</th><th>% of missed</th></tr></thead><tbody>';
+  if (!b.missedDepts.length) h += '<tr><td colspan="3" class="notice">No missed disposition data for this period.</td></tr>';
+  for (const d of b.missedDepts) h += '<tr><td class="wrap">' + esc(d.n) + '</td><td>' + d.m + '</td><td>' + dp(d.m, b.dispMissed) + '</td></tr>';
+  el(id).innerHTML = h + '</tbody></table></div>';
+}
+function renderMtd(days, month) {
+  if (!days.length) {
+    el('mtmx').innerHTML = tile('Month', monthName(month), 'z') + tile('Status', 'no data', 'z');
+    el('mtwin').textContent = '(' + monthName(month) + ')';
+    el('mtsub').textContent = 'Nothing written for ' + monthName(month) + ' yet.';
+    el('m3').innerHTML = ''; el('m3note').textContent = ''; el('hist').innerHTML = ''; el('hnote2').textContent = '';
+    return;
+  }
+  const m = mtd(days);
+  const last = days[0];
+  el('mtwin').textContent = '(' + monthName(month) + ' · ' + m.days + ' day(s) · up to ' + dayLabel(last.date) + ')';
+  el('mtmx').innerHTML = eight(m, {
+    uniqueNote: 'day-wise sum',
+    ahtNote: 'weighted · talk only ' + mmss(m.ahtTalk),
+    agentsNote: m.agents + ' in the month · peak day ' + m.peakAgents,
+    repNote: 'day-wise sum'
+  });
+  el('mtsub').textContent = 'MTD: ' + m.total + ' calls · ' + m.answered + ' answered · ' + m.missed + ' missed · SLA ' + psla(m.sla) +
+    ' · 3-min ' + m.ans3 + ' (' + pct(m.ans3Pct) + ') · AHT ' + mmss(m.aht) + ' over ' + m.timed + ' timed call(s)' +
+    (m.days < 31 ? ' · ' + m.days + ' day(s) of data so far' : '');
+  renderTop3(rankMissed(m.hM, m.hA), el('m3'), el('m3note'), 'month to date · ' + monthName(month), m.missed);
+  renderHist(days, month, m);
+}
+
+// ---------- hour by hour, one day ----------
+function renderHours(d) {
+  el('hnote').textContent = '(' + dayLabel(d.date) + ')';
+  if (!Array.isArray(d.hM)) { el('hours').innerHTML = '<tbody><tr><td class="notice">No hourly data for this day.</td></tr></tbody>'; return; }
+  let h = '<thead><tr><th>Hour</th><th>Answered</th><th>Missed</th><th>Total</th><th>SLA %</th></tr></thead><tbody>';
+  let ta = 0, tm = 0, shown = 0;
+  for (let i = 0; i < 24; i++) {
+    const a = d.hA[i] || 0, mi = d.hM[i] || 0, t = a + mi;
+    if (!t) continue;
+    shown++; ta += a; tm += mi;
+    const s = t ? (100 * a) / t : null;
+    h += '<tr><td>' + hrLabel(i) + '</td><td>' + a + '</td><td>' + mi + '</td><td>' + t + '</td><td class="sla ' + cls(s) + '">' + psla(s) + '</td></tr>';
+  }
+  if (!shown) h += '<tr><td class="notice">No calls in the 07:30-20:00 window on this day.</td></tr>';
+  else h += '<tr class="total"><td>Day total (hours)</td><td>' + ta + '</td><td>' + tm + '</td><td>' + (ta + tm) + '</td><td class="sla ' +
+            cls(ta + tm ? (100 * ta) / (ta + tm) : null) + '">' + (ta + tm ? psla((100 * ta) / (ta + tm)) : '—') + '</td></tr>';
+  el('hours').innerHTML = h + '</tbody>';
+}
+
+// ---------- hourly boxes (08AM-08PM) ----------
+function renderBoxes(d) {
+  el('bnote').textContent = '(' + dayLabel(d.date) + ' · 08AM to 08PM)';
+  if (!d.boxes || !Object.keys(d.boxes).length) {
+    el('boxes').innerHTML = '<tbody><tr><td class="notice">No closed hourly box for this day yet — the first one (08AM-09AM) lands ' + nextWrite() + '.</td></tr></tbody>';
+    return;
+  }
+  // Newest layout first; a day written when the boxes were 2 hours long still shows its own rows.
+  const keys = SLOT_KEYS.filter(k => d.boxes[k]).concat(
+    LEGACY_KEYS.filter(k => d.boxes[k] && !SLOT_KEYS.includes(k)),
+    Object.keys(d.boxes).filter(k => !SLOT_KEYS.includes(k) && !LEGACY_KEYS.includes(k)));
+  const hourly = keys.every(k => SLOT_KEYS.includes(k));
+  let h = '<thead><tr><th>Box</th><th>Answered</th><th>Missed</th><th>Total</th><th>SLA %</th><th class="z">source</th></tr></thead><tbody>';
+  let ta = 0, tm = 0;
+  for (const k of keys) {
+    const r = d.boxes[k];
+    ta += r.answered || 0; tm += r.missed || 0;
+    h += '<tr><td>' + esc(r.label || k) + '</td><td>' + dash(r.answered) + '</td><td>' + dash(r.missed) + '</td><td>' + dash(r.total) +
+         '</td><td class="sla ' + cls(slaOf(r)) + '">' + psla(slaOf(r)) + '</td><td class="z">' + esc(r.source || '') + '</td></tr>';
+  }
+  const t = ta + tm;
+  if (t) h += '<tr class="total"><td>Total (boxes listed)</td><td>' + ta + '</td><td>' + tm + '</td><td>' + t + '</td><td class="sla ' +
+             cls((100 * ta) / t) + '">' + psla((100 * ta) / t) + '</td><td></td></tr>';
+  // The boxes start at 08:00 but the day is measured from 07:30, and on today the running hour is
+  // not closed yet. Whatever the rows miss is shown here rather than quietly dropped.
+  const restA = (d.answered || 0) - ta, restM = (d.missed || 0) - tm;
+  if (hourly && (restA || restM)) {
+    const to = String((d.window || {}).to || '').slice(11, 16);
+    h += '<tr class="gap"><td>' + (to === '20:00'
+          ? '07:30 to 08:00 - before the hourly boxes start'
+          : '07:30 to 08:00 and the hour still open (day measured till ' + (to || 'now') + ')') +
+         '</td><td>' + restA + '</td><td>' + restM + '</td><td>' + (restA + restM) + '</td><td class="z">—</td><td class="z">—</td></tr>';
+  }
+  el('boxes').innerHTML = h + '</tbody>';
+}
+
+// ---------- every day this month, with its own top 3 missed hours ----------
+function threeHours(d) {
+  const r = rankMissed(d.hM, d.hA).slice(0, 3);
+  if (!r.length) return '<td class="z">—</td><td class="z">—</td><td class="z">—</td>';
+  const cell = x => x ? '<td>' + pad(x.hour) + ':00 <span class="b">' + x.missed + '</span></td>' : '<td class="z">—</td>';
+  return cell(r[0]) + cell(r[1]) + cell(r[2]);
+}
+function renderHist(days, month, m) {
+  el('hnote2').textContent = '(' + monthName(month) + ' · ' + days.length + ' day(s))';
+  let h = '<thead><tr><th>Day</th><th>Total</th><th>Answered</th><th>Missed</th><th>SLA</th><th>Unique Nos.</th><th>AHT</th><th>Agents</th><th>Ans. 3 min</th><th>%</th><th>FCR</th><th>Missed &lt;1 min</th><th>Top missed</th><th>2nd</th><th>3rd</th></tr></thead><tbody>';
+  for (const d of days) {
+    h += '<tr><td>' + dayLabel(d.date) + '</td><td>' + dash(d.total) + '</td><td>' + dash(d.answered) + '</td><td>' + dash(d.missed) +
+         '</td><td class="sla ' + cls(slaOf(d)) + '">' + psla(slaOf(d)) + '</td><td>' + dash(d.unique) + '</td><td>' + mmss(d.aht) + '</td><td>' +
+         dash(d.agents) + '</td><td>' + dash(d.ans3) + '</td><td class="' + cls(d.ans3Pct) + '">' + pct(d.ans3Pct) + '</td>' +
+         fcrCell(d) + missFastCell(d) + threeHours(d) + '</tr>';
+  }
+  h += '<tr class="total"><td>Month to date</td><td>' + m.total + '</td><td>' + m.answered + '</td><td>' + m.missed + '</td><td class="sla ' +
+       cls(m.sla) + '">' + psla(m.sla) + '</td><td>' + m.unique + '</td><td>' + mmss(m.aht) + '</td><td>' + m.agents + '</td><td>' + m.ans3 +
+       '</td><td class="' + cls(m.ans3Pct) + '">' + pct(m.ans3Pct) + '</td>' + fcrCell(m) + missFastCell(m) +
+       '<td colspan="3" class="z">unique = day-wise sum · agents = distinct in month · FCR = Yes ÷ marked calls</td></tr>';
+  el('hist').innerHTML = h + '</tbody>';
+}
+// The two new columns of the day table. A day the fetcher wrote before these metrics existed
+// keeps its dashes - it is missing, not zero.
+function fcrCell(d) {
+  if (!fcrOn(d)) return '<td class="z">—</td>';
+  const base = (d.fcrYes || 0) + (d.fcrNo || 0);
+  return '<td class="sla ' + (base ? cls((100 * (d.fcrYes || 0)) / base) : 'z') + '">' + dp(d.fcrYes || 0, base, 1) + '</td>';
+}
+function missFastCell(d) {
+  if (!missFastOn(d)) return '<td class="z">—</td>';
+  return '<td>' + dash(d.missU60) + ' <span class="dim">' + dp(d.missU60, (d.missTimed || 0) + (d.missNoWait || 0), 0) + '</span></td>';
+}
+
+// ---------- monthly break-up ----------
+// n of d, with the decimals his operations sheet uses (1 for the wait table, 2 for categories).
+const dp = (n, d, dec) => (!d ? '—' : (100 * n / d).toFixed(dec === undefined ? 2 : dec) + '%');
+const WAIT_ROWS = [
+  ['Within 2 minutes', 'w2', 'answered after a wait of 2:00 or less'],
+  ['2 to 3 minutes', 'w3', 'answered after 2:01 to 3:00'],
+  ['Beyond 3 minutes', 'wb', 'answered only after more than 3:00'],
+  ['Wait not readable', 'wn', 'the export had no usable wait time for these'],
+];
+
+function breakup(days) {
+  const t = { total: 0, answered: 0, missed: 0, other: 0, categorized: 0, subCategorized: 0,
+              wait: { w2: 0, w3: 0, wb: 0, wn: 0 }, days: days.length, withDisp: 0, withWait: 0,
+              // The percentage bases below are the answered/missed calls of the days that actually
+              // carry this data - otherwise a month with older days in it would understate every
+              // percentage instead of only covering the days it has.
+              dispAnswered: 0, dispMissed: 0, waitAnswered: 0 };
+  const disp = new Map();                      // department -> {a, m}
+  const sub = new Map();                       // department -> (sub-name -> count)
+  for (const d of days) {
+    t.total += d.total || 0; t.answered += d.answered || 0; t.missed += d.missed || 0;
+    t.other += d.other || 0;
+    t.categorized += d.categorized || 0; t.subCategorized += d.subCategorized || 0;
+    if (Array.isArray(d.disp) && d.disp.length) {
+      t.withDisp++;
+      t.dispAnswered += d.answered || 0; t.dispMissed += d.missed || 0;
+      for (const x of d.disp) {
+        const k = String(x.n); let e = disp.get(k);
+        if (!e) { e = { a: 0, m: 0 }; disp.set(k, e); }
+        e.a += x.a || 0; e.m += x.m || 0;
+      }
+    }
+    if (Array.isArray(d.sub) && d.sub.length)
+      for (const x of d.sub) {
+        const dk = String(x.d), sk = String(x.s);
+        let inner = sub.get(dk); if (!inner) { inner = new Map(); sub.set(dk, inner); }
+        inner.set(sk, (inner.get(sk) || 0) + (x.a || 0));
+      }
+    if (d.wait && (d.wait.w2 || d.wait.w3 || d.wait.wb || d.wait.wn)) {
+      t.withWait++;
+      t.waitAnswered += d.answered || 0;
+      for (const k of ['w2', 'w3', 'wb', 'wn']) t.wait[k] += d.wait[k] || 0;
+    }
+  }
+  t.answerRate = t.total ? (100 * t.answered) / t.total : null;
+  t.missedPct = t.total ? (100 * t.missed) / t.total : null;
+  // A department's own sub-rows may not add up to it (agents skip the sub-disposition), and the
+  // table has to say so instead of hiding the gap.
+  const all = [...disp.entries()].map(([n, e]) => {
+    const kids = [...(sub.get(n) || new Map()).entries()].map(([s, c]) => ({ s, c })).sort((x, y) => y.c - x.c || (x.s < y.s ? -1 : 1));
+    const kidSum = kids.reduce((t2, k) => t2 + k.c, 0);
+    return { n, a: e.a, m: e.m, kids, rest: Math.max(0, e.a - kidSum) };
+  }).sort((x, y) => y.a - x.a || y.m - x.m || (x.n < y.n ? -1 : 1));
+  // The department table is answered-only, as agreed; a label that only ever appears on missed
+  // calls (Queue Missed, for example) belongs in the missed block below it, not here.
+  t.depts = all.filter(d => d.a > 0);
+  t.missedDepts = all.filter(d => d.m > 0).sort((x, y) => y.m - x.m);
+  return t;
+}
+
+let BDATA = null;                               // last aggregation, so the copy button needs no recompute
+function renderBreakup(month) {
+  const days = monthDays(month);
+  el('bwin').textContent = '(' + monthName(month) + ' · 07:30AM-8PM · ' + days.length + ' day(s) of data)';
+  if (!days.length) {
+    BDATA = null;
+    el('bkpi').innerHTML = tile('Month', monthName(month), 'z') + tile('Status', 'no data', 'z');
+    el('bsub').textContent = 'Nothing written for ' + monthName(month) + ' yet.';
+    for (const id of ['wait', 'top5', 'missed', 'dept']) el(id).innerHTML = '';
+    for (const id of ['wnote', 't5note', 'mnote', 'dnote']) el(id).textContent = '';
+    el('copy-b').disabled = true;
+    return;
+  }
+  const b = breakup(days);
+  BDATA = b;
+  el('bkpi').innerHTML = [
+    tile('Total Calls', dash(b.total), '', '', b.days + ' day(s)'),
+    tile('Answered', dash(b.answered)),
+    tile('Missed', dash(b.missed), 'b'),
+    tile('Answer Rate', b.answerRate === null ? '—' : b.answerRate.toFixed(2) + '%', cls(b.answerRate), '', 'answered ÷ total'),
+    tile('Missed Call %', b.missedPct === null ? '—' : b.missedPct.toFixed(2) + '%', 'b', '', 'missed ÷ total')
+  ].join('');
+  const gaps = [];
+  if (b.days !== b.withDisp) gaps.push(b.days - b.withDisp + ' day(s) were written before this view existed, so department counts cover ' + b.withDisp + ' day(s)');
+  if (b.days !== b.withWait) gaps.push('the wait split covers ' + b.withWait + ' day(s)');
+  el('bsub').textContent = 'Categorised at department level: ' + b.categorized + ' answered call(s); of those ' +
+    b.subCategorized + ' also carry a sub-department - that is the "% of categorised" denominator.' +
+    (gaps.length ? ' NOTE ' + gaps.join(' · ') + '.' : '');
+  el('copy-b').disabled = false;
+
+  // wait duration - measured on the days that carry the wait split
+  el('wnote').textContent = '(' + monthName(month) + ' · out of ' + b.waitAnswered + ' answered call(s) on ' + b.withWait + ' day(s))';
+  let h = '<thead><tr><th>Wait before pickup</th><th>Calls</th><th>% of answered</th><th></th></tr></thead><tbody>';
+  const wTot = b.wait.w2 + b.wait.w3 + b.wait.wb + b.wait.wn;
+  const wMax = Math.max(1, b.wait.w2, b.wait.w3, b.wait.wb, b.wait.wn);
+  for (const [label, key] of WAIT_ROWS) {
+    if (!b.wait[key] && key === 'wn') continue;
+    h += '<tr><td class="wrap">' + label + '</td><td>' + b.wait[key] + '</td><td>' + dp(b.wait[key], b.waitAnswered, 1) +
+         '</td><td><span class="share" style="width:' + Math.max(3, Math.round((120 * b.wait[key]) / wMax)) + 'px"></span></td></tr>';
+  }
+  h += '<tr class="total"><td>Total answered</td><td>' + wTot + '</td><td>' + dp(wTot, b.waitAnswered, 1) + '</td><td></td></tr>';
+  el('wait').innerHTML = h + '</tbody>';
+
+  // top 5 categories, the way his sheet lists them
+  el('t5note').textContent = '(of ' + b.dispAnswered + ' answered call(s) on ' + b.withDisp + ' day(s))';
+  const top = b.depts.slice(0, 5);
+  h = '<thead><tr><th>#</th><th>Category</th><th>Calls</th><th>% of answered</th><th></th></tr></thead><tbody>';
+  top.forEach((d, i) => {
+    h += '<tr><td>' + (i + 1) + '</td><td class="wrap">' + esc(d.n) + '</td><td>' + d.a + '</td><td>' + dp(d.a, b.dispAnswered) +
+         '</td><td><span class="share" style="width:' + Math.max(3, Math.round((120 * d.a) / (top[0].a || 1))) + 'px"></span></td></tr>';
+  });
+  el('top5').innerHTML = h + '</tbody>';
+
+  // missed calls: their own small block, as agreed - the department table below is answered only
+  el('mnote').textContent = '(' + b.dispMissed + ' missed on ' + b.withDisp + ' day(s))';
+  h = '<thead><tr><th>Department</th><th>Missed</th><th>% of missed</th></tr></thead><tbody>';
+  if (!b.missedDepts.length) h += '<tr><td class="notice">No missed call carries a department label this month.</td></tr>';
+  for (const d of b.missedDepts) h += '<tr><td class="wrap">' + esc(d.n) + '</td><td>' + d.m + '</td><td>' + dp(d.m, b.dispMissed, 1) + '</td></tr>';
+  if (b.missedDepts.length) {
+    const lab = b.missedDepts.reduce((t2, d) => t2 + d.m, 0);
+    if (b.dispMissed - lab > 0) h += '<tr class="rest"><td>no department on the record</td><td>' + (b.dispMissed - lab) + '</td><td>' + dp(b.dispMissed - lab, b.dispMissed, 1) + '</td></tr>';
+    h += '<tr class="total"><td>Total missed</td><td>' + b.dispMissed + '</td><td>100.0%</td></tr>';
+  }
+  el('missed').innerHTML = h + '</tbody>';
+
+  // department + sub-department, both denominators side by side
+  el('dnote').textContent = '(answered only · ' + b.categorized + ' categorised · ' + b.subCategorized + ' with a sub-department)';
+  h = '<thead><tr><th>Department / Sub-department</th><th>Calls</th><th>% of answered</th><th>% of categorised</th><th>share of its department</th></tr></thead><tbody>';
+  if (!b.depts.length) h += '<tr><td class="notice">No disposition data for ' + monthName(month) + ' yet - it fills when the day is re-written.</td></tr>';
+  for (const d of b.depts) {
+    h += '<tr class="dept"><td class="wrap">' + esc(d.n) + '</td><td>' + d.a + '</td><td>' + dp(d.a, b.dispAnswered) +
+         '</td><td>' + dp(d.a, b.subCategorized) + '</td><td class="z">—</td></tr>';
+    for (const k of d.kids)
+      h += '<tr class="sub"><td class="wrap">' + esc(k.s) + '</td><td>' + k.c + '</td><td>' + dp(k.c, b.dispAnswered) +
+           '</td><td>' + dp(k.c, b.subCategorized) + '</td><td>' + dp(k.c, d.a) + '</td></tr>';
+    if (d.rest > 0)
+      h += '<tr class="rest"><td>no sub-department noted</td><td>' + d.rest + '</td><td>' + dp(d.rest, b.dispAnswered) +
+           '</td><td class="z">—</td><td>' + dp(d.rest, d.a) + '</td></tr>';
+  }
+  el('dept').innerHTML = h + '</tbody>';
+}
+
+// ---------- callers and agents (the heavy rows live in detail/{date}) ----------
+// The day documents stay small and are read for the dropdown; the department and agent rows are
+// only fetched when this tab is on screen, and only for the days in scope. Nothing in them is a
+// phone number - the fetcher never writes one.
+let PS = 'day';                                  // scope of this tab: day | month
+const DET = new Map();                           // date -> { doc, at } (doc null = no detail for that day)
+let DET_BUSY = false;
+const z24 = () => new Array(24).fill(0);
+const atOf = d => (byDate(d) || {}).updatedAt || '';
+function detailReady(d) { const c = DET.get(d); return !!c && c.at === atOf(d); }
+async function loadDetail(dateStr) {
+  const at = atOf(dateStr);
+  if (detailReady(dateStr)) return DET.get(dateStr).doc;
+  let doc = null;
+  try {
+    const snap = await db.collection('detail').doc(dateStr).get();
+    doc = snap.exists ? Object.assign({ date: dateStr }, snap.data()) : null;
+  } catch (e) { doc = null; }
+  DET.set(dateStr, { doc: doc, at: at });
+  return doc;
+}
+async function ensureDetails(dates) { await Promise.all(dates.map(loadDetail)); }
+function detailOf(d) { const c = DET.get(d); return c ? c.doc : null; }
+
+const ahtOf = r => r.timed ? Math.round((r.talk + r.hold + r.wrap) / r.timed) : null;
+const avgOf = (r, k) => r.timed ? Math.round(r[k] / r.timed) : null;
+function peakHour(r) {
+  let bi = -1, bv = 0;
+  for (let i = 0; i < 24; i++) { const v = (r.h && r.h[i]) || 0; if (v > bv) { bv = v; bi = i; } }
+  return bi < 0 ? null : { hour: bi, v: bv };
+}
+// Merging the per-day detail rows keeps every number a COUNT, so a month total is weighted
+// exactly like the matrices: the percentages are recomputed from the summed seconds.
+function mergeDepts(docs) {
+  const out = new Map();
+  for (const x of docs) if (x && Array.isArray(x.depts)) for (const d of x.depts) {
+    const k = String(d.n); let e = out.get(k);
+    if (!e) { e = { n: k, a: 0, m: 0, talk: 0, hold: 0, wrap: 0, timed: 0, fy: 0, fn: 0, fb: 0, h: z24() }; out.set(k, e); }
+    for (const f of ['a', 'm', 'talk', 'hold', 'wrap', 'timed', 'fy', 'fn', 'fb']) e[f] += d[f] || 0;
+    if (Array.isArray(d.h)) for (let i = 0; i < 24; i++) e.h[i] += d.h[i] || 0;
+  }
+  return [...out.values()].sort((x, y) => (y.a + y.m) - (x.a + x.m) || (y.a - x.a) || (x.n < y.n ? -1 : x.n > y.n ? 1 : 0));
+}
+function mergeAgents(docs) {
+  const out = new Map();
+  for (const x of docs) if (x && Array.isArray(x.agents)) for (const a of x.agents) {
+    const k = String(a.n); let e = out.get(k);
+    if (!e) { e = { n: k, a: 0, talk: 0, hold: 0, wrap: 0, timed: 0, fy: 0, fn: 0, fb: 0, h: z24(), dd: new Map() }; out.set(k, e); }
+    for (const f of ['a', 'talk', 'hold', 'wrap', 'timed', 'fy', 'fn', 'fb']) e[f] += a[f] || 0;
+    if (Array.isArray(a.h)) for (let i = 0; i < 24; i++) e.h[i] += a.h[i] || 0;
+    if (Array.isArray(a.dd)) for (const r of a.dd) e.dd.set(String(r.n), (e.dd.get(String(r.n)) || 0) + (r.c || 0));
+  }
+  return [...out.values()].map(e => {
+    const dd = [...e.dd.entries()].map(([n, c]) => ({ n: n, c: c })).sort((x, y) => y.c - x.c || (x.n < y.n ? -1 : x.n > y.n ? 1 : 0));
+    return { n: e.n, a: e.a, talk: e.talk, hold: e.hold, wrap: e.wrap, timed: e.timed, fy: e.fy, fn: e.fn, fb: e.fb,
+             h: e.h, dd: dd, top: dd.length ? dd[0].n : null, topN: dd.length ? dd[0].c : 0 };
+  }).sort((x, y) => y.a - x.a || (x.n < y.n ? -1 : x.n > y.n ? 1 : 0));
+}
+
+function peopleScope() {
+  if (PS === 'month') return { ds: monthDays(BMONTH), label: monthName(BMONTH), month: true };
+  const d = byDate(PICK);
+  return { ds: d ? [d] : [], label: dayLabel(PICK), month: false };
+}
+const HEAT_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+const shortName = s => { const t = String(s).replace(/_/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > 26 ? t.slice(0, 25) + '…' : t; };
+
+function renderPeople() {
+  const sc = peopleScope();
+  el('pwin').textContent = '(' + sc.label + ' · 07:30AM-8PM · ' + sc.ds.length + ' day(s))';
+  el('pscope').value = PS;
+  try { localStorage.setItem('cf-people-scope', PS); } catch (e) {}
+  const ids = ['rep', 'heat', 'deptaht', 'agents'];
+  if (!sc.ds.length) {
+    el('pstamp').textContent = 'No day selected with data yet.';
+    el('pkpi').innerHTML = tile('Scope', sc.label, 'z');
+    for (const id of ids) el(id).innerHTML = '';
+    for (const id of ['rnote', 'rhnote', 'dnote2', 'anote']) el(id).textContent = '';
+    el('copy-p').disabled = true;
+    PDATA = null;
+    return;
+  }
+  const m = mtd(sc.ds);                                  // one day is just a one-day sum
+  const docs = sc.ds.map(d => detailOf(d.date));
+  const withDet = sc.ds.filter((d, i) => !!docs[i]);
+  // every percentage on this tab divides by the answered calls of the days that HAVE detail rows
+  const detAnswered = withDet.reduce((t, d) => t + (d.answered || 0), 0);
+  const checks = docs.filter(x => x && Array.isArray(x.checks) && x.checks.length);
+  el('pstamp').textContent = (DET_BUSY ? 'loading the department and agent rows… ' : '') +
+    'department and agent rows: ' + withDet.length + ' of ' + sc.ds.length + ' day(s)' +
+    (withDet.length < sc.ds.length ? ' - a day written before 31 Oct 2026 has none until it is re-written' : '') +
+    (checks.length ? ' · WARNING ' + checks.length + ' day(s) reported a cross-check difference: ' +
+      checks.map(x => x.date + ' (' + x.checks.join('; ') + ')').join(' ') : '');
+  el('pkpi').innerHTML = [
+    tile('Total Calls', dash(m.total), '', '', sc.ds.length + ' day(s)'),
+    tile('Answered', dash(m.answered)),
+    tile('Missed', dash(m.missed), m.missed ? 'b' : ''),
+    tile('SLA Maintained', psla(slaOf(m)), cls(slaOf(m)), '', 'target 90%'),
+    tile('AHT', mmss(m.aht), '', '', 'weighted · talk only ' + mmss(m.ahtTalk)),
+    repTile(m, sc.month ? { repNote: 'day-wise sum' } : {})
+  ].join('');
+  el('copy-p').disabled = false;
+
+  // ---- repeat callers ----
+  el('rnote').textContent = '(' + sc.label + (sc.month ? ' · counted per day' : '') + ')';
+  const r = m.rep;
+  if (!repOn(m)) {
+    el('rep').innerHTML = '<tbody><tr><td class="notice">Repeat callers were not counted on ' +
+      (sc.month ? 'these days' : 'this day') + ' - the fetcher stored the day before this metric existed.</td></tr></tbody>';
+  } else {
+    const bucket = (label, n, calls, note) => '<tr><td>' + label + '</td><td>' + n + '</td><td>' + calls + '</td><td>' +
+      dp(calls, m.total, 1) + '</td><td class="z">' + (note || '') + '</td></tr>';
+    let h = '<thead><tr><th>Times one number rang</th><th>Numbers</th><th>Calls made</th><th>% of all calls</th><th class="z"></th></tr></thead>';
+    h += bucket('Rang 2 times', r.two, r.two * 2, '') + bucket('Rang 3 times', r.three, r.three * 3, '') +
+         bucket('Rang 4 times', r.four, r.four * 4, '') + bucket('Rang 5 or more times', r.many, r.calls - r.two * 2 - r.three * 3 - r.four * 4, 'at least') +
+         '<tr class="total"><td>2 or more times (repeat callers)</td><td>' + r.nums + '</td><td>' + r.calls + '</td><td>' +
+         dp(r.calls, m.total, 1) + '</td><td class="z">busiest ' + dash(r.max) + 'x</td></tr>' +
+         bucket('Rang once', Math.max(0, m.unique - r.nums), Math.max(0, m.total - r.calls), '') +
+         '<tr class="total"><td>Every number that rang</td><td>' + m.unique + '</td><td>' + m.total + '</td><td>100.0%</td><td class="z">' +
+         (sc.month ? 'day-wise sum' : 'distinct numbers') + '</td></tr>' +
+         '<tr class="gap"><td>of the repeat numbers, dropped at least once</td><td>' + r.missed + '</td><td class="z">—</td><td>' +
+         dp(r.missed, r.nums, 1) + ' of them</td><td class="z"></td></tr>' +
+         '<tr class="gap"><td>... and then got through later the same day</td><td>' + r.afterMiss + '</td><td class="z">—</td><td>' +
+         dp(r.afterMiss, r.missed, 1) + ' of those</td><td class="z"></td></tr>';
+    el('rep').innerHTML = h + '</tbody>';
+  }
+
+  // ---- reason by hour (heat) ----
+  const depts = mergeDepts(docs).filter(d => d.a > 0);
+  el('rhnote').textContent = '(answered calls by the hour · ' + depts.length + ' reason(s) · ' +
+    detAnswered + ' answered call(s) on ' + withDet.length + ' day(s))';
+  if (!depts.length) {
+    el('heat').innerHTML = '<tbody><tr><td class="notice">' + (DET_BUSY ? 'Loading…' :
+      'No department rows for ' + sc.label + ' yet - they are written with the next fetcher version.') + '</td></tr></tbody>';
+  } else {
+    const top = depts.slice(0, 10);
+    const restRows = depts.slice(10);
+    const rest = { n: 'all other reasons', a: 0, h: z24() };
+    for (const d of restRows) { rest.a += d.a; for (let i = 0; i < 24; i++) rest.h[i] += d.h[i]; }
+    const rows = top.concat(restRows.length ? [rest] : []);
+    let max = 0;
+    for (const d of rows) for (const hh of HEAT_HOURS) max = Math.max(max, d.h[hh] || 0);
+    let h = '<thead><tr><th>Reason (Disposition Name)</th>';
+    for (const hh of HEAT_HOURS) h += '<th>' + hourName(hh) + '</th>';
+    h += '<th>08AM-08PM</th><th>% of answered</th></tr></thead><tbody>';
+    const allH = z24();
+    for (const d of rows) for (const hh of HEAT_HOURS) allH[hh] += d.h[hh] || 0;
+    const allSum = HEAT_HOURS.reduce((t, hh) => t + allH[hh], 0);
+    h += '<tr class="total"><td>All answered calls that carry a reason</td>';
+    for (const hh of HEAT_HOURS) h += '<td>' + allH[hh] + '</td>';
+    h += '<td>' + allSum + '</td><td>' + dp(allSum, detAnswered, 1) + '</td></tr>';
+    for (const d of rows) {
+      const inSpan = HEAT_HOURS.reduce((t, hh) => t + (d.h[hh] || 0), 0);
+      const cls2 = d === rest ? ' class="other"' : '';
+      h += '<tr' + cls2 + '><td class="name">' + esc(shortName(d.n)) + '</td>';
+      for (const hh of HEAT_HOURS) {
+        const v = d.h[hh] || 0;
+        const a = v > 0 && max ? (0.07 + 0.45 * v / max).toFixed(3) : 0;
+        h += '<td class="hc"' + (v ? ' style="background:rgba(75,159,255,' + a + ')"' : ' style="color:var(--dim)"') + '>' + (v || '·') + '</td>';
+      }
+      h += '<td>' + inSpan + '</td><td>' + dp(inSpan, detAnswered, 1) + '</td></tr>';
+    }
+    h += '<tr class="busiest"><td>busiest reason this hour</td>';
+    for (const hh of HEAT_HOURS) {
+      let bi = -1, bv = 0;
+      top.forEach((d, i) => { if ((d.h[hh] || 0) > bv) { bv = d.h[hh]; bi = i; } });
+      h += '<td>' + (bi < 0 ? '—' : '#' + (bi + 1)) + '</td>';
+    }
+    h += '<td class="z">—</td><td class="z">—</td></tr>';
+    h += '<tr class="gap"><td>#n = the nth row of this table · a dot means no call closed as that reason in that hour</td>' +
+         '<td colspan="' + (HEAT_HOURS.length + 2) + '" class="z">the hour cells are answered calls only</td></tr>';
+    el('heat').innerHTML = h + '</tbody>';
+  }
+
+  // ---- department handling time ----
+  el('dnote2').textContent = '(answered calls only · ' + detAnswered + ' answered on ' + withDet.length + ' day(s))';
+  const dd = depts;
+  if (!dd.length) el('deptaht').innerHTML = '<tbody><tr><td class="notice">No department rows for this scope.</td></tr></tbody>';
+  else {
+    let h = '<thead><tr><th>Department</th><th>Answered</th><th>% of answered</th><th>Talk</th><th>Hold</th><th>Wrap</th><th>AHT</th>' +
+            '<th>FCR marked Yes</th><th>Busiest hour</th></tr></thead><tbody>';
+    for (const d of dd) {
+      const ph = peakHour(d);
+      const base = d.fy + d.fn;
+      h += '<tr><td class="name">' + esc(shortName(d.n)) + '</td><td>' + d.a + '</td><td>' + dp(d.a, detAnswered, 2) + '</td>' +
+           '<td>' + mmss(avgOf(d, 'talk')) + '</td><td>' + mmss(avgOf(d, 'hold')) + '</td><td>' + mmss(avgOf(d, 'wrap')) + '</td>' +
+           '<td>' + mmss(ahtOf(d)) + '</td><td class="' + (base ? cls((100 * d.fy) / base) : 'z') + '">' +
+           (base ? dp(d.fy, base, 1) + ' <span class="dim">(' + d.fy + '/' + base + ')</span>' : '—') + '</td>' +
+           '<td>' + (ph ? hrLabel(ph.hour) + ' <span class="dim">' + ph.v + '</span>' : '—') + '</td></tr>';
+    }
+    const all = { talk: 0, hold: 0, wrap: 0, timed: 0, fy: 0, fn: 0 };
+    for (const d of dd) for (const k of ['talk', 'hold', 'wrap', 'timed', 'fy', 'fn']) all[k] += d[k];
+    all.a = detAnswered;
+    h += '<tr class="total"><td>Every department above</td><td>' + dd.reduce((t, d) => t + d.a, 0) + '</td><td>' +
+         dp(dd.reduce((t, d) => t + d.a, 0), detAnswered, 2) + '</td><td>' + mmss(avgOf(all, 'talk')) + '</td><td>' +
+         mmss(avgOf(all, 'hold')) + '</td><td>' + mmss(avgOf(all, 'wrap')) + '</td><td>' + mmss(ahtOf(all)) + '</td><td>' +
+         (all.fy + all.fn ? dp(all.fy, all.fy + all.fn, 1) : '—') + '</td><td class="z">—</td></tr>';
+    el('deptaht').innerHTML = h + '</tbody>';
+  }
+
+  // ---- agents ----
+  const ags = mergeAgents(docs);
+  const agAns = ags.reduce((t, a) => t + a.a, 0);
+  el('anote').textContent = '(' + sc.label + ' · ' + ags.length + ' agent(s) · ' + agAns + ' answered call(s) they picked)';
+  if (!ags.length) el('agents').innerHTML = '<tbody><tr><td class="notice">No agent rows for this scope.</td></tr></tbody>';
+  else {
+    let h = '<thead><tr><th>Agent</th><th>Answered</th><th>% of answered</th><th>AHT</th><th>Talk</th><th>Hold</th><th>Wrap</th>' +
+            '<th>FCR marked Yes</th><th>Busiest closing reason</th><th>Busiest hour</th></tr></thead><tbody>';
+    for (const a of ags) {
+      const ph = peakHour(a), base = a.fy + a.fn;
+      h += '<tr><td class="name">' + esc(a.n) + '</td><td>' + a.a + '</td><td>' + dp(a.a, detAnswered, 1) + '</td><td>' +
+           mmss(ahtOf(a)) + '</td><td>' + mmss(avgOf(a, 'talk')) + '</td><td>' + mmss(avgOf(a, 'hold')) + '</td><td>' +
+           mmss(avgOf(a, 'wrap')) + '</td><td class="' + (base ? cls((100 * a.fy) / base) : 'z') + '">' +
+           (base ? dp(a.fy, base, 1) + ' <span class="dim">(' + a.fy + '/' + base + ')</span>' : '—') + '</td>' +
+           '<td class="name">' + (a.top ? esc(shortName(a.top)) + ' <span class="dim">' + a.topN + '</span>' : '—') + '</td>' +
+           '<td>' + (ph ? hrLabel(ph.hour) + ' <span class="dim">' + ph.v + '</span>' : '—') + '</td></tr>';
+    }
+    const all = { a: 0, talk: 0, hold: 0, wrap: 0, timed: 0, fy: 0, fn: 0 };
+    for (const a of ags) for (const k of ['a', 'talk', 'hold', 'wrap', 'timed', 'fy', 'fn']) all[k] += a[k];
+    h += '<tr class="total"><td>All agents · ' + ags.length + ' who picked a call</td><td>' + all.a + '</td><td>' + dp(all.a, detAnswered, 1) +
+         '</td><td>' + mmss(ahtOf(all)) + '</td><td>' + mmss(avgOf(all, 'talk')) + '</td><td>' + mmss(avgOf(all, 'hold')) + '</td><td>' +
+         mmss(avgOf(all, 'wrap')) + '</td><td>' + (all.fy + all.fn ? dp(all.fy, all.fy + all.fn, 1) : '—') + '</td><td class="z">—</td><td class="z">—</td></tr>';
+    el('agents').innerHTML = h + '</tbody>';
+  }
+  PDATA = { m, sc, docs, depts: dd, ags, detAnswered, withDet };
+}
+
+// ---------- copy the callers and agents tables for Google Sheets ----------
+function peopleText(p) {
+  if (!p) return '';
+  const L = [];
+  const row = (...c) => L.push(c.join('\t'));
+  row('CALLERS AND AGENTS', p.sc.label, 'IL CS Inbound', '07:30AM-8PM IST', p.sc.ds.length + ' day(s)');
+  row('Total Calls', 'Answered', 'Missed', 'SLA', 'AHT', 'Repeat numbers', 'Repeat calls', '% of calls');
+  row(p.m.total, p.m.answered, p.m.missed, psla(p.m.sla), mmss(p.m.aht), p.m.rep.nums, p.m.rep.calls, dp(p.m.rep.calls, p.m.total, 2));
+  row('');
+  row('REPEAT CALLERS', 'Numbers', 'Calls made', '% of all calls');
+  row('Rang 2 times', p.m.rep.two, p.m.rep.two * 2, dp(p.m.rep.two * 2, p.m.total, 2));
+  row('Rang 3 times', p.m.rep.three, p.m.rep.three * 3, dp(p.m.rep.three * 3, p.m.total, 2));
+  row('Rang 4 times', p.m.rep.four, p.m.rep.four * 4, dp(p.m.rep.four * 4, p.m.total, 2));
+  row('Rang 5 or more times', p.m.rep.many, p.m.rep.calls - p.m.rep.two * 2 - p.m.rep.three * 3 - p.m.rep.four * 4,
+    dp(p.m.rep.calls - p.m.rep.two * 2 - p.m.rep.three * 3 - p.m.rep.four * 4, p.m.total, 2));
+  row('Dropped at least once', p.m.rep.missed, '', dp(p.m.rep.missed, p.m.rep.nums, 2));
+  row('Got back through the same day', p.m.rep.afterMiss, '', dp(p.m.rep.afterMiss, p.m.rep.missed, 2));
+  row('');
+  row('REASON BY HOUR', HEAT_HOURS.map(hourName).join('\t'), '08AM-08PM', '% of answered');
+  for (const d of p.depts) row(d.n, HEAT_HOURS.map(hh => d.h[hh] || 0).join('\t'),
+    HEAT_HOURS.reduce((t, hh) => t + (d.h[hh] || 0), 0), dp(HEAT_HOURS.reduce((t, hh) => t + (d.h[hh] || 0), 0), p.detAnswered, 2));
+  row('');
+  row('DEPARTMENT HANDLING TIME', 'Answered', '% of answered', 'Talk', 'Hold', 'Wrap', 'AHT', 'FCR Yes', 'FCR marked');
+  for (const d of p.depts) row(d.n, d.a, dp(d.a, p.detAnswered, 2), avgOf(d, 'talk') + 's', avgOf(d, 'hold') + 's',
+    avgOf(d, 'wrap') + 's', ahtOf(d) + 's', d.fy, d.fy + d.fn);
+  row('');
+  row('AGENTS', 'Answered', '% of answered', 'AHT', 'Talk', 'Hold', 'Wrap', 'FCR Yes', 'FCR marked', 'Busiest reason', 'Its calls', 'Busiest hour');
+  for (const a of p.ags) { const ph = peakHour(a);
+    row(a.n, a.a, dp(a.a, p.detAnswered, 2), ahtOf(a) + 's', avgOf(a, 'talk') + 's', avgOf(a, 'hold') + 's', avgOf(a, 'wrap') + 's',
+      a.fy, a.fy + a.fn, a.top || '', a.topN || '', ph ? hrLabel(ph.hour) : '');
+  }
+  return L.join('\n');
+}
+
+// ---------- trends and plan ----------
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// 'Thu' -> 'Thursdays': the plan always talks about more than one of the same weekday, and the
+// three-letter abbreviation does not take a plain "s".
+const DOW_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dowPlural = i => DOW_FULL[i] + 's';
+const CALLS_PER_AGENT_HOUR = 7;              // his own rule: one agent handles about 7 calls an hour
+const dowOf = d => new Date(Date.parse(d + 'T00:00:00Z')).getUTCDay();
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const mondayOf = d => addDays(d, -((dowOf(d) + 6) % 7));   // week = Monday to Sunday
+// A "part day" is a day the queue did not really work - a holiday, a half day, an outage. It is
+// not something you can plan a roster on, so it stays in the tables tagged but never feeds an
+// average, a per-day rate or a forecast. The rule is deliberately blunt and always shown: under
+// a quarter of the median day in the data (and at least three days to make a median mean
+// anything). On October 2026 that is exactly one day - 22 Oct with 10 calls against a median of
+// about 470 - while the genuinely quiet Sundays (195, 221) stay in.
+const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function partDays(list) {
+  const t = list.filter(x => typeof x.total === 'number').map(x => x.total);
+  if (t.length < 3) return new Set();
+  const med = median(t);
+  return new Set(list.filter(x => typeof x.total === 'number' && x.total < med * 0.25).map(x => x.date));
+}
+function sameWeekdayDates(d, n) {
+  const out = [];
+  for (let k = 1; k <= 10 && out.length < n; k++) { const x = addDays(d, -7 * k); if (byDate(x)) out.push(x); }
+  return out;
+}
+function weekBuckets() {
+  const map = new Map();
+  for (const d of DAYS) { const k = mondayOf(d.date); if (!map.has(k)) map.set(k, []); map.get(k).push(d); }
+  return [...map.entries()].map(([mon, ds]) => ({ mon: mon, ds: ds.slice().sort((a, b) => b.date.localeCompare(a.date)) }))
+    .sort((x, y) => y.mon.localeCompare(x.mon));
+}
+const weekLabel = mon => DOW[1] + ' ' + mon.slice(8) + ' ' + MONTH_NAMES[Number(mon.slice(5, 7)) - 1].slice(0, 3) +
+  ' to ' + DOW[0] + ' ' + addDays(mon, 6).slice(8) + ' ' + MONTH_NAMES[Number(addDays(mon, 6).slice(5, 7)) - 1].slice(0, 3);
+function forecastFor(pick, have) {
+  const parts = partDays(DAYS);
+  // The last 4 days the queue ACTUALLY worked on this weekday. A part day is skipped and the
+  // scan carries on to the one before it, so a dead Thursday cannot cost a week of history.
+  const src = [], skipped = [];
+  for (let k = 1; k <= 12 && src.length < 4; k++) {
+    const d = byDate(addDays(pick, -7 * k));
+    if (!d) continue;
+    if (parts.has(d.date)) skipped.push(d); else src.push(d);
+  }
+  const rows = [];
+  for (const hh of HEAT_HOURS) {
+    const vals = src.map(d => (d.hA && d.hA[hh] || 0) + (d.hM && d.hM[hh] || 0));
+    const mean = vals.length ? vals.reduce((t, v) => t + v, 0) / vals.length : null;
+    const need = mean === null ? null : Math.ceil(mean / CALLS_PER_AGENT_HOUR);
+    const act = byDate(pick);
+    rows.push({ hour: hh, mean, need, actual: act && Array.isArray(act.hA) ? ((act.hA[hh] || 0) + (act.hM[hh] || 0)) : null,
+                gap: need === null ? null : have - need });
+  }
+  const total = rows.reduce((t, x) => t + (x.mean || 0), 0);
+  const actualTotal = rows.reduce((t, x) => t + (x.actual || 0), 0);
+  return { rows, src, skipped, total, actualTotal, agentHours: total / CALLS_PER_AGENT_HOUR,
+           peakNeed: rows.reduce((t, x) => Math.max(t, x.need || 0), 0) };
+}
+function renderTrends() {
+  const d = byDate(PICK);
+  const parts = partDays(DAYS);
+  el('twin').textContent = '(' + dayLabel(PICK) + ' · week = Monday to Sunday · ' + CALLS_PER_AGENT_HOUR + ' calls per agent-hour)';
+  const weeks = weekBuckets();
+  // ---- week on week ----
+  el('wnote2').textContent = '(' + weeks.length + ' week(s) of data · per-day averages over the days the queue ' +
+    'actually worked, so a part week is fair' + (parts.size ? ' · ' + parts.size + ' part day(s) left out' : '') + ')';
+  if (!weeks.length) el('weeks').innerHTML = '<tbody><tr><td class="notice">No day documents yet.</td></tr></tbody>';
+  else {
+    const list = weeks.slice(0, 6).map(w => {
+      const full = w.ds.filter(x => !parts.has(x.date));
+      return { w: w, a: mtd(full), left: w.ds.length - full.length };
+    });
+    let h = '<thead><tr><th>Week</th><th>Days</th><th>Calls / day</th><th>Total calls</th><th>SLA</th><th>SLA vs the week before</th>' +
+            '<th>AHT</th><th>Answered in 3 min</th><th>FCR marked Yes</th><th>Missed &lt;1 min</th>' +
+            '<th>Repeat callers<br><span class="dim">per measured day</span></th><th>Agents</th></tr></thead><tbody>';
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i].a, before = i + 1 < list.length ? list[i + 1].a : null;   // the older week, shown below
+      const perDay = a.days ? a.total / a.days : null;
+      h += '<tr><td>' + weekLabel(list[i].w.mon) + '</td><td>' + a.days +
+           (list[i].left ? ' <span class="dim">(' + list[i].left + ' part day left out)</span>' : '') +
+           '</td><td>' + (perDay === null ? '—' : perDay.toFixed(1)) + '</td><td>' +
+           a.total + '</td><td class="sla ' + cls(a.sla) + '">' + psla(a.sla) + '</td><td>' +
+           (before && a.sla !== null && before.sla !== null ? signedPct(a.sla - before.sla) : '<span class="z">—</span>') + '</td><td>' +
+           mmss(a.aht) + '</td><td>' + dp(a.ans3, a.answered, 1) + '</td><td>' + (fcrOn(a) ? dp(a.fcrYes, a.fcrYes + a.fcrNo, 1) : '—') + '</td><td>' +
+           (a.missDays ? a.missU60 : '—') + '</td><td>' + (repOn(a) ? (a.rep.nums / a.repDays).toFixed(1) +
+             (a.repDays < a.days ? ' <span class="dim">' + a.repDays + '/' + a.days + ' day(s)</span>' : '') : '—') + '</td>' +
+           '<td>' + a.agents + ' <span class="dim">distinct</span></td></tr>';
+    }
+    el('weeks').innerHTML = h + '</tbody>';
+  }
+  // ---- same weekday ----
+  const hist = sameWeekdayDates(PICK, 4);
+  el('swapnote').textContent = '(' + dowPlural(dowOf(PICK)) + ': ' + (hist.length ? hist.map(x => x.slice(5)).reverse().join(', ') + ' then ' + PICK.slice(5) : 'no earlier ' + DOW[dowOf(PICK)] + ' with data yet') + ')';
+  const cmpDays = hist.slice().reverse().map(byDate).concat([d]).filter(Boolean);   // oldest first, the day on screen last
+  if (cmpDays.length < 2) {
+    el('wkday').innerHTML = '<tbody><tr><td class="notice">Need at least one earlier ' + DOW[dowOf(PICK)] +
+      ' in the data to compare. This fills as the days go by.</td></tr></tbody>';
+  } else {
+    // [label, getter, unit, decimals for the average row, decimals for a day cell] - an unmeasured
+    // day is skipped, never counted as 0
+    const MET = [['Calls', x => x.total, '', 1], ['SLA', slaOf, '%', 2, 2], ['AHT', x => x.aht, 's'],
+                 ['Ans 3 min %', x => x.ans3Pct, '%'], ['Missed', x => x.missed, ''], ['Missed &lt;1 min', x => x.missU60, ''],
+                 ['Repeat nos', x => x.rep && x.rep.nums, '', 1], ['Agents', x => x.agents, '']];
+    let h = '<thead><tr><th>' + DOW[dowOf(PICK)] + '</th>';
+    for (const [label] of MET) h += '<th>' + label + '</th>';
+    h += '</tr></thead><tbody>';
+    const cell = (x, i) => { const v = MET[i][1](x); const u = MET[i][2]; const cd = MET[i][4];
+      return v === null || v === undefined ? '<td class="z">—</td>' :
+        '<td>' + (typeof cd === 'number' ? v.toFixed(cd) : v) + (u === 's' ? 's' : u) + '</td>'; };
+    for (const x of cmpDays) {
+      h += '<tr' + (x === d ? ' class="total"' : parts.has(x.date) ? ' class="dimrow"' : '') + '><td>' + dayLabel(x.date) +
+           (parts.has(x.date) ? ' <span class="dim">part day - left out of the average</span>' : '') + '</td>';
+      for (let i = 0; i < MET.length; i++) h += cell(x, i);
+      h += '</tr>';
+    }
+    const past = cmpDays.filter(x => x !== d && !parts.has(x.date));
+    h += '<tr class="gap"><td>average of the ' + past.length + ' before <span class="dim">(full days that measured it)</span></td>';
+    for (const [, g, u, dec] of MET) {
+      const vals = past.map(g).filter(v => typeof v === 'number');
+      if (!vals.length) { h += '<td class="z">—</td>'; continue; }
+      const mean = vals.reduce((t, v) => t + v, 0) / vals.length;
+      h += '<td>' + (dec ? mean.toFixed(dec) : Math.round(mean)) + u + '</td>';
+    }
+    h += '</tr>';
+    el('wkday').innerHTML = h + '</tbody>';
+  }
+  // ---- forecast and staffing ----
+  // "agents I have" starts from the day on screen when he has not typed a number yet, and is
+  // read before the rows are built so the table and the box can never disagree.
+  if (el('have').value === '' && d && d.agents) el('have').value = d.agents;
+  const have = Number(el('have').value) || 0;
+  const f = forecastFor(PICK, have);
+  el('fwnote').textContent = '(' + DOW[dowOf(PICK)] + ' · built from ' + f.src.length + ' earlier ' + dowPlural(dowOf(PICK)) +
+    (f.src.length ? ': ' + f.src.map(x => x.date.slice(5)).join(', ') : '') +
+    (f.skipped.length ? ' (' + f.skipped.map(x => x.date.slice(5)).join(', ') + ' left out - part ' + DOW[dowOf(PICK)] +
+      (f.skipped.length > 1 ? 's' : '') + ', the queue barely worked)' : '') + ')';
+  if (f.src.length < 2) {
+    el('fc').innerHTML = '<tbody><tr><td class="notice">Not enough history for a ' + DOW[dowOf(PICK)] +
+      ' forecast yet - it needs 2 or more of the same weekday in the data.</td></tr></tbody>';
+    el('fsub').textContent = '';
+    return;
+  }
+  let h = '<thead><tr><th>Hour</th><th>Predicted calls</th><th>Agents needed<br><span class="dim">at ' + CALLS_PER_AGENT_HOUR +
+          '/agent-hour</span></th><th>Agents you have</th><th>Gap</th><th>Actual today</th></tr></thead><tbody>';
+  for (const x of f.rows) {
+    h += '<tr><td>' + hrLabel(x.hour) + '</td><td>' + (x.mean === null ? '—' : x.mean.toFixed(1)) + '</td><td>' + dash(x.need) + '</td><td>' +
+         have + '</td><td class="' + (x.gap === null ? 'z' : x.gap < 0 ? 'short' : x.gap > 0 ? 'surp' : 'z') + '">' +
+         (x.gap === null ? '—' : x.gap < 0 ? (-x.gap) + ' short' : x.gap > 0 ? '+' + x.gap + ' spare' : 'exactly') + '</td><td>' +
+         (x.actual === null ? '—' : x.actual) + '</td></tr>';
+  }
+  const hoursSupplied = have * HEAT_HOURS.length;
+  h += '<tr class="total"><td>08AM to 08PM</td><td>' + f.total.toFixed(1) + '</td><td>' + f.peakNeed +
+       ' <span class="dim">at the peak hour</span></td><td>' + have + '</td><td class="' + (have >= f.peakNeed ? 'surp' : 'short') + '">' +
+       (have >= f.peakNeed ? '+' + (have - f.peakNeed) + ' spare' : (f.peakNeed - have) + ' short') + '</td><td>' +
+       (f.actualTotal || '—') + '</td></tr>';
+  el('fc').innerHTML = h + '</tbody>';
+  el('fsub').textContent = 'Estimate = the mean of the last ' + f.src.length + ' ' + dowPlural(dowOf(PICK)) + ' at that hour (missed calls are ' +
+    'counted too, because a caller who queues still needs an agent) · ' + CALLS_PER_AGENT_HOUR +
+    ' calls per agent-hour · needs about ' + f.agentHours.toFixed(1) + ' agent-hours for the day · with ' + have +
+    ' agent(s) for all 12 hours that is ' + hoursSupplied.toFixed(0) + ' agent-hours (' +
+    (hoursSupplied >= f.agentHours ? '+' + (hoursSupplied - f.agentHours).toFixed(1) + ' spare'
+      : (f.agentHours - hoursSupplied).toFixed(1) + ' short') + ') · covers 08AM-08PM only, not 07:30-08:00 or after 20:00' +
+    (f.src.length < 4 ? ' · thin history, treat it as a rough guide' : '') + '.';
+}
+function signedPct(v) {
+  return '<span class="' + (v > 0 ? 'surp' : v < 0 ? 'short' : 'z') + '">' + (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toFixed(2) + ' pp</span>';
+}
+
+// ---------- view tabs ----------
+function applyView() {
+  const on = v => VIEW === v || (VIEW === 'both' && (v === 'daily' || v === 'wtd' || v === 'mtd'));
+  el('sec-daily').style.display = on('daily') ? '' : 'none';
+  el('sec-wtd').style.display = on('wtd') ? '' : 'none';
+  el('sec-mtd').style.display = on('mtd') ? '' : 'none';
+  el('sec-breakup').style.display = on('breakup') ? '' : 'none';
+  el('sec-people').style.display = on('people') ? '' : 'none';
+  el('sec-trends').style.display = on('trends') ? '' : 'none';
+  for (const [id, v] of [['t-daily', 'daily'], ['t-wtd', 'wtd'], ['t-mtd', 'mtd'], ['t-both', 'both'], ['t-breakup', 'breakup'],
+                         ['t-people', 'people'], ['t-trends', 'trends']])
+    el(id).setAttribute('aria-selected', VIEW === v ? 'true' : 'false');
+  try { localStorage.setItem('cf-view', VIEW); } catch (e) {}
+  if (VIEW === 'people') needDetails();
+}
+el('t-daily').onclick = () => { VIEW = 'daily'; applyView(); };
+el('t-wtd').onclick = () => { VIEW = 'wtd'; applyView(); };
+el('t-mtd').onclick = () => { VIEW = 'mtd'; applyView(); };
+el('t-both').onclick = () => { VIEW = 'both'; applyView(); };
+el('t-breakup').onclick = () => { VIEW = 'breakup'; applyView(); };
+el('t-people').onclick = () => { VIEW = 'people'; applyView(); };
+el('t-trends').onclick = () => { VIEW = 'trends'; applyView(); };
+try { VIEW = localStorage.getItem('cf-view') || 'both'; } catch (e) {}
+try { PS = localStorage.getItem('cf-people-scope') === 'month' ? 'month' : 'day'; } catch (e) {}
+el('pscope').onchange = e => { PS = e.target.value === 'month' ? 'month' : 'day'; renderPeople(); };
+// the department/agent rows are one document per day; pull only the ones this tab still needs
+function needDetails() {
+  const dates = monthDays(BMONTH).map(x => x.date);
+  if (PICK && dates.indexOf(PICK) < 0) dates.push(PICK);
+  const want = dates.filter(x => !detailReady(x));
+  if (!want.length) { renderPeople(); return; }
+  DET_BUSY = true;
+  Promise.all(want.map(loadDetail)).then(() => { DET_BUSY = false; renderPeople(); },
+    () => { DET_BUSY = false; renderPeople(); });
+}
+el('copy-p').onclick = () => {
+  const txt = peopleText(PDATA);
+  const done = ok => { el('copy-p').textContent = ok ? '✓ Copied - paste into Sheets' : 'Copy failed';
+    setTimeout(() => { el('copy-p').innerHTML = '&#128203; Copy for Sheets'; }, 2500); };
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => done(true), () => done(false));
+      return;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); document.body.removeChild(ta); done(ok);
+  } catch (e) { done(false); }
+};
+// "agents I have" is his own number, not a measurement: it is remembered on this device and
+// until he types one it defaults to the busiest day in front of him.
+el('have').onchange = e => {
+  const v = Math.max(0, Math.min(60, Number(e.target.value) || 0));
+  el('have').value = v;
+  try { localStorage.setItem('cf-have', String(v)); } catch (e2) {}
+  renderTrends();
+};
+
+// ---------- copy the break-up as rows for Google Sheets ----------
+function sheetsText(b, month) {
+  if (!b) return '';
+  const L = [];
+  const r = (...c) => L.push(c.join('\t'));
+  r('MONTHLY BREAK-UP', monthName(month), 'IL CS Inbound', '07:30AM-8PM IST', b.days + ' day(s)');
+  r('Total Calls', 'Answered', 'Missed', 'Answer Rate', 'Missed Call %');
+  r(b.total, b.answered, b.missed, (b.answerRate === null ? '' : b.answerRate.toFixed(2) + '%'), (b.missedPct === null ? '' : b.missedPct.toFixed(2) + '%'));
+  r('');
+  r('WAIT DURATION ANALYSIS', 'Calls', '% of answered', 'base = answered calls on ' + b.withWait + ' day(s)');
+  for (const [label, key] of WAIT_ROWS) r(label, b.wait[key], dp(b.wait[key], b.waitAnswered, 1));
+  r('TOTAL ANSWERED', b.wait.w2 + b.wait.w3 + b.wait.wb + b.wait.wn, '100.0%');
+  r('');
+  r('TOP 5 CATEGORIES', 'Calls', '% of answered', 'base = answered calls on ' + b.withDisp + ' day(s)');
+  b.depts.slice(0, 5).forEach((d, i) => r((i + 1) + '. ' + d.n, d.a, dp(d.a, b.dispAnswered)));
+  r('');
+  r('DEPARTMENT / SUB-DEPARTMENT', 'Calls', '% of answered', '% of categorised', 'share of department');
+  for (const d of b.depts) {
+    r(d.n, d.a, dp(d.a, b.dispAnswered), dp(d.a, b.subCategorized), '');
+    for (const k of d.kids) r('    ' + k.s, k.c, dp(k.c, b.dispAnswered), dp(k.c, b.subCategorized), dp(k.c, d.a));
+    if (d.rest > 0) r('    (no sub-department noted)', d.rest, dp(d.rest, b.dispAnswered), '', dp(d.rest, d.a));
+  }
+  r('');
+  r('MISSED CALLS BY DEPARTMENT', 'Missed', '% of missed');
+  for (const d of b.missedDepts) r(d.n, d.m, dp(d.m, b.dispMissed, 1));
+  return L.join('\n');
+}
+el('copy-b').onclick = () => {
+  const txt = sheetsText(BDATA, BMONTH);
+  const done = ok => { el('copy-b').textContent = ok ? '✓ Copied - paste into Sheets' : 'Copy failed'; setTimeout(() => { el('copy-b').innerHTML = '&#128203; Copy for Sheets'; }, 2500); };
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => done(true), () => done(false));
+      return;
+    }
+  } catch (e) {}
+  try {                                        // no clipboard API (http, older browser): select the rows instead
+    const ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); document.body.removeChild(ta); done(ok);
+  } catch (e) { done(false); }
+};
+
+function fillMonths(cur) {
+  const sel = el('bmonth');
+  const ms = months();
+  if (cur && !ms.includes(cur)) ms.unshift(cur);
+  sel.innerHTML = ms.map(m => '<option value="' + m + '">' + monthName(m) + '</option>').join('');
+  sel.value = cur;
+}
+el('bmonth').onchange = e => { userMonth = e.target.value; BMONTH = userMonth; renderBreakup(userMonth); fillMonths(userMonth); };
+
+function renderAll() {
+  const d = byDate(PICK);
+  const month = (userMonth && months().includes(userMonth)) ? userMonth : monthOf(PICK);
+  BMONTH = month;
+  renderDaily(d);
+  const week = periodDays('wtd', PICK), monthToDate = periodDays('mtd', PICK);
+  renderWtd(week);
+  renderMtd(monthToDate, monthOf(PICK));
+  renderDisposition(d ? [d] : [], 'daily-disposition');
+  renderDisposition(week, 'wtd-disposition');
+  renderDisposition(monthToDate, 'mtd-disposition');
+  renderBreakup(month);
+  fillMonths(month);
+  // "agents I have" is his own number: remembered on this device, and until he types one it
+  // starts from the day on screen. Never touched while he is actually typing in the box.
+  let saved = null;
+  try { saved = localStorage.getItem('cf-have'); } catch (e) {}
+  const typing = typeof document !== 'undefined' && document.activeElement === el('have');
+  if (!typing && saved !== null && saved !== '') el('have').value = saved;
+  else if (!typing && (el('have').value === '' || el('have').value === undefined)) el('have').value = d && d.agents ? d.agents : '';
+  renderPeople();
+  if (VIEW === 'people') needDetails();
+  renderTrends();
+  const when = d && d.updatedAt ? new Date(new Date(d.updatedAt).getTime() + 19800000).toISOString().slice(11, 16) : null;
+  el('stamp').textContent = (when ? 'written ' + when + ' IST' : 'this day not written yet') +
+    ' · auto refresh every 5 min · next write ' + nextWrite();
+}
+
+// ---------- loading ----------
+async function loadList() {
+  const snap = await db.collection('days').orderBy('date', 'desc').limit(90).get();
+  DAYS = snap.docs.map(x => Object.assign({ date: x.id }, x.data()));
+  const dates = DAYS.map(d => d.date);
+  const today = istNowDate();
+  if (!dates.includes(today)) dates.unshift(today);   // today is always offered, even before the first write
+  dates.sort((a, b) => b.localeCompare(a));
+  const picked = (userPicked && dates.includes(userPicked)) ? userPicked : today;
+  const sel = el('day');
+  sel.innerHTML = dates.map(d => '<option value="' + d + '">' + dayLabel(d) + '</option>').join('');
+  sel.value = picked;
+  return picked;
+}
+
+async function refresh() {
+  el('proj').textContent = CFG.projectId; el('proj2').textContent = CFG.projectId;
+  el('reload').disabled = true;
+  try {
+    PICK = await loadList();
+    el('boot').hidden = true; el('app').hidden = false;
+    applyView();
+    renderAll();
+  } catch (e) {
+    el('boot').hidden = false; el('app').hidden = true;
+    el('boot').className = 'notice';
+    el('boot').textContent = 'Could not read Firestore: ' + ((e && e.message) || e);
+  } finally { el('reload').disabled = false; }
+}
+
+el('reload').onclick = refresh;
+el('day').onchange = e => { userPicked = e.target.value; userMonth = null; refresh(); };
+refresh();
+setInterval(refresh, AUTO_MS);
+</script>
+</body>
+</html>
